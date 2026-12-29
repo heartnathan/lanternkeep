@@ -30,6 +30,10 @@ class Database:
         self.has_trgm = False
 
     async def open(self) -> None:
+        # One direct connection first: it fails in seconds with the real reason (wrong password,
+        # missing database, TLS, refused) instead of the pool retrying silently until its timeout.
+        probe = await AsyncConnection.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=10)
+        await probe.close()
         # prepare_threshold=None: safe behind PgBouncer / Neon pooler (transaction mode).
         self.pool = AsyncConnectionPool(
             self.url,

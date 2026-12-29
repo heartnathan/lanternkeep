@@ -55,6 +55,13 @@ async def error_body(request: Request, code: str, params: dict[str, Any] | None 
     return {"error": {"code": code, "message": svc.locales.t(locale, f"err.{code}", **params), "params": params}}
 
 
+# Without the ASGI lifespan, a fresh instance connects on its first request. API requests wait for
+# that first connect attempt (at most this long) instead of failing every cold start with 503; once
+# an attempt has failed they answer 503 at once while the background retries continue.
+LAZY_DB_WAIT_SECONDS = 15.0
+LAZY_HEALTH_WAIT_SECONDS = 5.0
+
+
 def create_app(cfg: Config) -> FastAPI:
     svc = Services(cfg)
 
@@ -70,6 +77,9 @@ def create_app(cfg: Config) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
+        # The platform may not run the ASGI lifespan (serverless, or this app mounted inside another
+        # app): then start here, once per event loop. A no-op when the lifespan already started it.
+        await svc.ensure_started()
         is_public = path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
         if request.method in UNSAFE_METHODS and not origin_ok(request, cfg):
             return JSONResponse(await error_body(request, "auth.bad_origin"), status_code=403)
@@ -80,8 +90,11 @@ def create_app(cfg: Config) -> FastAPI:
                 return JSONResponse(await error_body(request, "auth.required"), status_code=401)
             if path == "/":
                 return RedirectResponse("/login", status_code=303)
-        if path.startswith("/api/") and path not in ("/api/session",) and not path.startswith("/api/i18n/") \
-                and path not in ("/api/login", "/api/logout", "/api/locale") and not svc.db_ready:
+        needs_db = path.startswith("/api/") and not path.startswith("/api/i18n/") \
+            and path not in ("/api/session", "/api/login", "/api/logout", "/api/locale")
+        if svc.lazy and not svc.db_ready and cfg.database_url and (needs_db or path == "/healthz"):
+            await svc.wait_first_attempt(LAZY_DB_WAIT_SECONDS if needs_db else LAZY_HEALTH_WAIT_SECONDS)
+        if needs_db and not svc.db_ready:
             return JSONResponse(await error_body(request, "db.unavailable"), status_code=503)
         response = await call_next(request)
         response.headers.setdefault("Content-Security-Policy", CSP)

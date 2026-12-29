@@ -38,7 +38,7 @@ Lanternkeep is a **self-hosted, single-user personal AI agent web app** written 
 - **Projects**: group conversations into projects. Each project has a name, project instructions (added to the system prompt of every conversation in it), a default model, its own file scope (project conversations search the project's files, optionally the global files too), an optional subset of skills, its own tool permission overrides, its own unattended-approval policy, and its scheduled tasks. The sidebar lists projects and their conversations; conversations can be moved in or out of a project (Conversation settings), and conversations outside any project work as usual (searching global files only). Deleting a project shows a confirmation with how many conversations and files it holds and lets you choose: move conversations out of the project or delete them; keep files as global files or delete them (including from S3).
 - **Files / knowledge base**: uploaded through the server (multipart, up to `MAX_UPLOAD_MB`) and streamed to S3. The server extracts text (pypdf for PDF, python-docx for DOCX, UTF-8 for plain text and code); a scanned PDF with no text layer is marked "no text layer" and kept. Text is chunked into Postgres, and if an embedding model is set, vectors are generated in background batches (with backfill). Files are organized in **folders** (see "Files and folders"): a folder tree with breadcrumbs, new folder, rename, move (also by drag and drop), delete (recursive, after a confirmation), upload files or a whole folder from your computer (its structure is kept), download a file, or download the whole project, the global files, or any folder as a **ZIP**. Files can be attached to a conversation as context (the picker shows paths and can filter).
 - **Backup**: export all data (conversations, projects, skills, model tags, settings without secrets, memories, file metadata and chunks, agent profiles, artifacts, and pasted images) as JSON, format version 6. Version 5 added each chat's Plan / Build mode, the branch flag, and compaction summaries (each chat's active path is exported; earlier reply versions and undo snapshots stay on the instance); version 6 adds agent profiles, artifacts, and images. Share links are not exported, since they belong to the instance that signed them. Older backups (version 1–5) still import, with their files in the root folder when they have no folders; a file whose path is already taken gets " (2)"; built-in skills are not imported as duplicates. Imported scheduled tasks keep their enabled state, and their next run is counted from the time of import. Import merges and never overwrites or deletes existing data.
-- **Health check and version**: `/healthz` (no login) returns `ok`, the app version (for example `"version": "5.0.1"`), and the database status. The version is also shown at the bottom of the sidebar and on the sign-in page, so you can tell which build is deployed.
+- **Health check and version**: `/healthz` (no login) returns `ok`, the app version (for example `"version": "5.0.2"`), and the database status. The version is also shown at the bottom of the sidebar and on the sign-in page, so you can tell which build is deployed.
 - **Multilingual UI**: English and 正體中文 built in. Languages come from locale files (see "Locales"), can be switched in the UI, and the choice is saved in the browser and in server settings; by default the language follows the browser's `Accept-Language`.
 
 ## Requirements
@@ -71,6 +71,23 @@ Lanternkeep is a **self-hosted, single-user personal AI agent web app** written 
 A `Procfile` (`web: python app.py`) is included, so buildpacks start the app instead of an interactive Python shell. The app listens on `0.0.0.0` at `$PORT` (then `SERVER_PORT`), defaulting to 8080, so set the platform's container port to match `PORT` or leave both at 8080. If the platform asks for a start command instead, use `python app.py`.
 
 The database schema is applied on every start (numbered SQL files tracked in a `schema_migrations` table; idempotent, backward-compatible changes only, never deletes user data).
+
+### Serverless platforms and platforms that import a top-level `app` (Enzonic Deploy, Vercel-style)
+
+Some platforms do not run a start command: they import a module-level FastAPI `app` and run the ASGI server themselves, and often skip the ASGI startup (lifespan). Lanternkeep handles both: importing it never connects to anything, and when startup is skipped the first request (for example `/healthz`) connects the database in the background, once per process. API requests wait for that first attempt (up to 15 s) and answer 503 if the database is unreachable, while it keeps retrying. Settings:
+
+- **Entry / app**: `main:app` (a top-level `app = FastAPI(...)` in `main.py`). `app:app` and `api/index.py` serve the same app.
+- **Install command**: `pip install -r requirements.txt`
+- **Build command**: `echo skip`; **Output directory**: `dist`, only if the platform forces one (then use `mkdir -p dist` as the build command).
+- Environment variables as listed below (`DATABASE_URL`, `APP_PASSWORD`, `ENCRYPTION_KEY`, …). `PORT` / `SERVER_PORT` are not used there. Check `/healthz`: `"db": "ok"` means connected.
+
+Limitations without a long-running process:
+
+- **Scheduled tasks only run while an instance is alive**; when the platform stops idle instances, tasks due in that time run late (on the next wake-up) or not at all.
+- **Long replies and streams are limited by the function timeout**; a reply that is cut off stops where it was.
+- Each cold start connects to the database again, so the first request after a pause is slower. File embedding backfill also only progresses while an instance runs.
+
+For the full feature set, use a platform with a long-running process (Paketo buildpacks with the included `Procfile`, a panel, or Docker).
 
 ### Creating a Neon database
 
@@ -541,7 +558,9 @@ All UI text lives in `agent/locales/<code>.json`; no language is hard-coded. Eac
 ## Layout
 
 ```
-app.py                 entry point (python app.py)
+app.py                 entry point (python app.py; module-level ASGI `app` for uvicorn app:app)
+main.py                top-level `app = FastAPI(...)` for platforms that import main:app
+api/index.py           re-exports `app` for serverless api/*.py detection
 requirements.txt       runtime dependencies
 agent/
   config.py            environment / .env

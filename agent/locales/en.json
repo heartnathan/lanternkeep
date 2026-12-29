@@ -11,6 +11,7 @@
   "strings": {
     "app.name": "Lanternkeep",
     "app.doc_title": "Lanternkeep",
+    "app.version": "Lanternkeep v{version}",
     "login.doc_title": "Sign in · Lanternkeep",
     "login.subtitle": "Your self-hosted AI agent.",
     "login.password": "Password",

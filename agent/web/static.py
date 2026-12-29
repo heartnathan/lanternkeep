@@ -1,7 +1,7 @@
 """Static assets served from memory: precompressed (gzip, and brotli when the optional `brotli`
 package is installed), with strong ETags and 304 responses. HTML pages reference assets as
 /static/<file>?v=<hash>, and versioned URLs are cached for a year (immutable); everything else is
-revalidated (no-cache). Files are re-read when they change on disk, so editing them needs no restart."""
+revalidated (no-cache). "__LK_VERSION__" in a page becomes the app version. Files are re-read when they change on disk, so editing them needs no restart."""
 from __future__ import annotations
 
 import gzip
@@ -15,6 +15,8 @@ from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import Response
+
+from .. import __version__
 
 try:  # optional: smaller than gzip, used only when installed
     import brotli  # type: ignore
@@ -59,7 +61,7 @@ class StaticAssets:
         raw = path.read_bytes()
         ext = os.path.splitext(name)[1].lower()
         if ext == ".html":
-            raw = self._version_refs(raw.decode("utf-8")).encode("utf-8")
+            raw = self._version_refs(raw.decode("utf-8")).replace("__LK_VERSION__", __version__).encode("utf-8")
         comp = ext in _TEXT and len(raw) > 512
         gz = gzip.compress(raw, 9, mtime=0) if comp else None
         br = brotli.compress(raw, quality=11) if comp and brotli else None

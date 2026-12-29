@@ -19,6 +19,7 @@
   "strings": {
     "app.name": "Lanternkeep",
     "app.doc_title": "Lanternkeep",
+    "app.version": "Lanternkeep 版本 v{version}",
     "login.doc_title": "登入 · Lanternkeep",
     "login.subtitle": "你的自架 AI 助理。",
     "login.password": "密碼",

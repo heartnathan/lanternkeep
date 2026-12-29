@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response, Streamin
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from .. import backup
+from .. import __version__, backup
 from ..auth import SESSION_COOKIE, check_password, client_ip, cookie_secure
 from ..chat import HISTORY_CHAR_BUDGET
 from ..errors import AppError
@@ -35,7 +35,7 @@ async def healthz(request: Request) -> JSONResponse:
     svc = S(request)
     db_ok = svc.db_ready and await svc.db.ping()
     return JSONResponse(
-        {"ok": True, "db": "ok" if db_ok else ("connecting" if svc.cfg.database_url else "not_configured"),
+        {"ok": True, "version": __version__, "db": "ok" if db_ok else ("connecting" if svc.cfg.database_url else "not_configured"),
          "storage": "configured" if svc.storage.enabled else "not_configured"},
         headers={"Cache-Control": "no-store"},
     )
@@ -141,6 +141,7 @@ async def session(request: Request) -> dict[str, Any]:
 async def status(request: Request) -> dict[str, Any]:
     svc = S(request)
     return {
+        "version": __version__,
         "db": svc.db_ready,
         "storage": svc.storage.enabled,
         "encryption": svc.crypto.enabled,

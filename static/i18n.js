@@ -16,7 +16,8 @@
 
   function apply(root) {
     root = root || document;
-    root.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
+    // data-* attributes fill the string's {placeholders}, e.g. data-version for {version}
+    root.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n'), el.dataset); });
     ['placeholder', 'title', 'aria-label'].forEach(function (attr) {
       root.querySelectorAll('[data-i18n-' + attr + ']').forEach(function (el) {
         el.setAttribute(attr, t(el.getAttribute('data-i18n-' + attr)));
